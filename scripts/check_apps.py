@@ -31,7 +31,8 @@ the approved domains, and GitHub.
   python3 scripts/check_apps.py --self-test      # tests/check-fixtures, no network
 
 --repo checks another checkout. The workflow uses it to run main's copy of this
-script on a pull request too, so one pull request cannot loosen a rule and use it.
+script on a pull request too, which catches a pull request that loosens a rule and
+uses it by mistake. The workflow itself still comes from the pull request.
 """
 
 import argparse
@@ -69,10 +70,14 @@ def approved(platform_domains):
     return {f.parent.name: yaml.safe_load(f.read_text())["environments"] for f in files}
 
 
+def is_yaml(path):
+    """By name, not by suffix: Python sees no suffix in a file called just ".yaml", Argo CD does."""
+    return path.name.lower().endswith((".yaml", ".yml"))
+
+
 def service_files(repo):
     """Every YAML file that is not part of this repository's own tooling."""
-    # By name, not by suffix: Python sees no suffix in a file called just ".yaml", Argo CD does.
-    files = [p for p in sorted(repo.rglob("*")) if p.name.lower().endswith((".yaml", ".yml")) and not p.is_symlink()]
+    files = [p for p in sorted(repo.rglob("*")) if is_yaml(p) and not p.is_symlink()]
     return [p.relative_to(repo) for p in files if p.relative_to(repo).parts[0] not in OTHER_FOLDERS]
 
 
@@ -86,11 +91,13 @@ def check_repo(repo, domains, before=None):
     for path in sorted(repo.rglob("*")):
         if path.is_symlink():
             refuse("layout", f"{path.relative_to(repo)}: links are not allowed")
+        elif path.parent.parent == repo and path.parent.name in domains and not is_yaml(path):
+            refuse("layout", f"{path.relative_to(repo)}: Argo CD never reads this. Name it <service>.yaml")
     if (repo / ".gitmodules").exists():
         refuse("layout", ".gitmodules: Git submodules are not allowed")
 
     for path in service_files(repo):
-        if len(path.parts) != 2 or path.suffix != ".yaml":
+        if len(path.parts) != 2 or path.suffix != ".yaml" or not (repo / path).is_file():
             refuse("layout", f"{path}: a service file is exactly <domain>/<service>.yaml")
             continue
         domain, name = path.parts[0], path.stem
@@ -103,7 +110,7 @@ def check_repo(repo, domains, before=None):
             if any(isinstance(token, yaml.DirectiveToken) for token in yaml.scan(text)):
                 raise yaml.YAMLError("a line may not start with %")
             service = yaml.load(text, NoRepeatedKeys)
-        except (yaml.YAMLError, UnicodeDecodeError) as error:
+        except (yaml.YAMLError, ValueError, TypeError, RecursionError) as error:
             refuse("document", f"{path}: {error}")
             continue
         if not isinstance(service, dict):
@@ -113,7 +120,9 @@ def check_repo(repo, domains, before=None):
             refuse("fields", f"{path}: needs exactly {', '.join(sorted(FIELDS))}")
             continue
         number, environments = service["repositoryId"], service["environments"]
-        if environments != [] and domain not in domains:
+        # Only a file main already holds may outlive its domain. A new one is a mistake.
+        kept = environments == [] and (before is None or (before / path).exists())
+        if domain not in domains and not kept:
             refuse("domain", f"{path}: {domain} is not a domain in platform-domains")
         if service["profile"] not in PROFILES:
             refuse("profile", f"{path}: profile is one of {', '.join(PROFILES)}")
@@ -237,7 +246,8 @@ def main():
     if args.domains is None:
         cli.error("--domains is required unless --self-test is given")
     problems, services = check_repo(args.repo, approved(args.domains), args.before)
-    problems += check_github(services, args.owner)
+    if not problems:  # A refused name may not even fit in a web address.
+        problems = check_github(services, args.owner)
     for rule, message in problems:
         print(f"::error::[{rule}] {message}")  # GitHub shows these lines on the pull request.
     if not problems:

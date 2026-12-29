@@ -22,7 +22,7 @@ environments: [development, staging, production]
 
 | Line | Meaning |
 |---|---|
-| `repositoryId` | GitHub's number for the repository, in quotes. `gh api repos/platform-factory/status-api --jq .id` prints it |
+| `repositoryId` | GitHub's number for the repository, in quotes. `gh api repos/platform-factory/<service> --jq .id` prints it |
 | `profile` | `http` answers web requests. `worker` runs without them. `job` runs once, `cronjob` on a schedule, and a person starts each release of those two |
 | `environments` | Any of `development`, `staging` and `production` that [the domain](https://github.com/platform-factory/platform-domains/tree/main/domains) may use |
 

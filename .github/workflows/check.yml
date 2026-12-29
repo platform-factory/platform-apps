@@ -49,7 +49,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: python3 scripts/check_apps.py --domains ../platform-domains --before ../before
 
-      # So one pull request cannot loosen a rule and use it. Merge the rule first.
+      # Catches a pull request that loosens a rule and uses it. Merge the rule first.
+      # It guards against mistakes only: this workflow comes from the pull request too.
       - name: Check them with main's copy of the check too
         if: hashFiles('before/scripts/check_apps.py') != ''
         env:
