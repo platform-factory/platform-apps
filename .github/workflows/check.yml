@@ -1,0 +1,58 @@
+# Checks every service file on each pull request and each push to main.
+# A merge here is live in the clusters within minutes, so this is the last gate.
+#
+# The job name below, `service files`, is a required status check. Renaming it
+# would leave every pull request waiting for a check that never runs.
+name: check
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  services:
+    name: service files
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: platform-apps
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          path: platform-apps
+          persist-credentials: false
+
+      # The approved domains. The repository is public, so no token is needed.
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          repository: ${{ github.repository_owner }}/platform-domains
+          ref: main
+          path: platform-domains
+          persist-credentials: false
+
+      # What main holds now, to notice a deleted file.
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          ref: main
+          path: before
+          persist-credentials: false
+
+      - name: The check refuses every known mistake
+        run: python3 scripts/check_apps.py --self-test
+
+      - name: Check the service files
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/check_apps.py --domains ../platform-domains --before ../before
+
+      # Catches a pull request that loosens a rule and uses it. Merge the rule first.
+      # It guards against mistakes only: this workflow comes from the pull request too.
+      - name: Check them with main's copy of the check too
+        if: hashFiles('before/scripts/check_apps.py') != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 ../before/scripts/check_apps.py --repo . --domains ../platform-domains --before ../before
