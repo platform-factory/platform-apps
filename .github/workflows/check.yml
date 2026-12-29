@@ -48,3 +48,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: python3 scripts/check_apps.py --domains ../platform-domains --before ../before
+
+      # So one pull request cannot loosen a rule and use it. Merge the rule first.
+      - name: Check them with main's copy of the check too
+        if: hashFiles('before/scripts/check_apps.py') != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 ../before/scripts/check_apps.py --repo . --domains ../platform-domains --before ../before

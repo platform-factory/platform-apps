@@ -8,13 +8,15 @@ same mistakes before the merge, and adds what a chart cannot see: other files,
 the approved domains, and GitHub.
 
   [layout]       a service file is exactly <domain>/<service>.yaml. Argo CD's
-                 pattern also matches a deeper file, and ignores a .yml. No links:
-                 one that points outside the repository stops Argo CD reading it.
-  [document]     one YAML mapping, with no key written twice.
+                 pattern also matches a deeper file, and ignores a .yml. No links
+                 and no Git submodules: either can stop Argo CD reading any of it.
+  [document]     one YAML mapping, with no key written twice and no line that
+                 starts with %, which Argo CD's YAML reader may refuse.
   [fields]       repositoryId, profile and environments, and nothing else.
   [name]         the service's name, which is also its repository, its image and
                  its ServiceAccount.
-  [domain]       the folder is a domain in platform-domains.
+  [domain]       the folder is a domain in platform-domains. A retired file may
+                 outlive its domain, or it would block every later change.
   [environments] a list, and the domain may run in each entry. An empty list is
                  valid: the service is retired and its name stays taken.
   [profile]      http, worker, job or cronjob.
@@ -23,10 +25,13 @@ the approved domains, and GitHub.
                  file frees its repository, and its name for that repository only.
   [deleted]      no file disappears. Empty its environments instead.
   [github]       the repository exists under that ID, is public, and its main
-                 branch takes changes only through a pull request.
+                 branch has a ruleset that asks for a pull request.
 
   python3 scripts/check_apps.py --domains ../platform-domains [--before ../before]
   python3 scripts/check_apps.py --self-test      # tests/check-fixtures, no network
+
+--repo checks another checkout. The workflow uses it to run main's copy of this
+script on a pull request too, so one pull request cannot loosen a rule and use it.
 """
 
 import argparse
@@ -66,7 +71,8 @@ def approved(platform_domains):
 
 def service_files(repo):
     """Every YAML file that is not part of this repository's own tooling."""
-    files = [p for p in sorted(repo.rglob("*")) if p.suffix in {".yaml", ".yml"} and not p.is_symlink()]
+    # By name, not by suffix: Python sees no suffix in a file called just ".yaml", Argo CD does.
+    files = [p for p in sorted(repo.rglob("*")) if p.name.lower().endswith((".yaml", ".yml")) and not p.is_symlink()]
     return [p.relative_to(repo) for p in files if p.relative_to(repo).parts[0] not in OTHER_FOLDERS]
 
 
@@ -80,6 +86,8 @@ def check_repo(repo, domains, before=None):
     for path in sorted(repo.rglob("*")):
         if path.is_symlink():
             refuse("layout", f"{path.relative_to(repo)}: links are not allowed")
+    if (repo / ".gitmodules").exists():
+        refuse("layout", ".gitmodules: Git submodules are not allowed")
 
     for path in service_files(repo):
         if len(path.parts) != 2 or path.suffix != ".yaml":
@@ -90,11 +98,12 @@ def check_repo(repo, domains, before=None):
             refuse("name", f"{path}: use at most 40 lowercase letters, digits and single hyphens, not default or the domain")
         if len(f"{domain}-{name}") > 53:  # Argo CD uses it as a Helm release name.
             refuse("name", f"{path}: <domain>-<service> has at most 53 characters")
-        if domain not in domains:
-            refuse("domain", f"{path}: {domain} is not a domain in platform-domains")
         try:
-            service = yaml.load((repo / path).read_text(), NoRepeatedKeys)
-        except yaml.YAMLError as error:
+            text = (repo / path).read_text()
+            if any(isinstance(token, yaml.DirectiveToken) for token in yaml.scan(text)):
+                raise yaml.YAMLError("a line may not start with %")
+            service = yaml.load(text, NoRepeatedKeys)
+        except (yaml.YAMLError, UnicodeDecodeError) as error:
             refuse("document", f"{path}: {error}")
             continue
         if not isinstance(service, dict):
@@ -104,6 +113,8 @@ def check_repo(repo, domains, before=None):
             refuse("fields", f"{path}: needs exactly {', '.join(sorted(FIELDS))}")
             continue
         number, environments = service["repositoryId"], service["environments"]
+        if environments != [] and domain not in domains:
+            refuse("domain", f"{path}: {domain} is not a domain in platform-domains")
         if service["profile"] not in PROFILES:
             refuse("profile", f"{path}: profile is one of {', '.join(PROFILES)}")
         if not isinstance(environments, list) or len(environments) != len(set(map(str, environments))):
@@ -166,7 +177,7 @@ def check_github(services, owner, ask=github):
             problems.append(("github", f"{path}: {owner}/{name} must be active, with main as its default branch"))
         rules = ask(f"/repos/{owner}/{name}/rules/branches/main") or []
         if "pull_request" not in {rule["type"] for rule in rules}:
-            problems.append(("github", f"{path}: protect main in {owner}/{name}. A merge there can reach production"))
+            problems.append(("github", f"{path}: protect main in {owner}/{name} with a ruleset that asks for a pull request. A merge there can reach production"))
     return problems
 
 
@@ -182,13 +193,14 @@ def self_test():
         failed += not ok
         print("ok  " if ok else "FAIL", f"{case.parent.name}/{case.name}: {', '.join(sorted(found)) or 'passed'}")
 
-    # A link, made here because this repository may not hold one.
-    with tempfile.TemporaryDirectory() as folder:
-        link = pathlib.Path(folder) / "orders"
-        link.symlink_to("/etc")
-        ok = [rule for rule, _ in check_repo(link.parent, domains)[0]] == ["layout"]
+    # Made here, because this repository may not hold either one.
+    for label, name in (("a link", "orders"), ("a Git submodule", ".gitmodules")):
+        with tempfile.TemporaryDirectory() as folder:
+            path = pathlib.Path(folder) / name
+            path.symlink_to("/etc") if label == "a link" else path.write_text("")
+            ok = [rule for rule, _ in check_repo(path.parent, domains)[0]] == ["layout"]
         failed += not ok
-        print("ok  " if ok else "FAIL", "a link")
+        print("ok  " if ok else "FAIL", label)
 
     # The GitHub rule, with prepared answers instead of the network.
     good = {"full_name": "o/api", "id": 7, "private": False, "archived": False, "default_branch": "main"}
@@ -200,6 +212,7 @@ def self_test():
         ("renamed", dict(good, full_name="o/new"), protected, True),
         ("another ID", dict(good, id=8), protected, True),
         ("archived", dict(good, archived=True), protected, True),
+        ("another default branch", dict(good, default_branch="trunk"), protected, True),
         ("unprotected main", good, [], True),
     ):
         def answer(path, repository=repository, rules=rules):
@@ -213,6 +226,7 @@ def self_test():
 
 def main():
     cli = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    cli.add_argument("--repo", type=pathlib.Path, default=ROOT, help="the checkout to check, by default this one")
     cli.add_argument("--domains", type=pathlib.Path, help="a checkout of platform-domains")
     cli.add_argument("--before", type=pathlib.Path, help="a checkout of the branch this will merge into")
     cli.add_argument("--owner", default=os.getenv("GITHUB_REPOSITORY_OWNER", "platform-factory"))
@@ -222,7 +236,7 @@ def main():
         sys.exit(0 if self_test() else 1)
     if args.domains is None:
         cli.error("--domains is required unless --self-test is given")
-    problems, services = check_repo(ROOT, approved(args.domains), args.before)
+    problems, services = check_repo(args.repo, approved(args.domains), args.before)
     problems += check_github(services, args.owner)
     for rule, message in problems:
         print(f"::error::[{rule}] {message}")  # GitHub shows these lines on the pull request.
