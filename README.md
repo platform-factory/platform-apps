@@ -8,15 +8,13 @@ profile: http
 environments: [development, staging, production]
 ```
 
-> **Being set up.** No cluster reads this repository yet. The page describes how it will work, and some links lead to pages that are still being written.
-
 **A merge here goes live by itself, production included.** Argo CD in each cluster reads `main` every few minutes.
 
 ## Add a service
 
 **A new domain comes first.** Its files do nothing until platform management has handed the domain to each cluster, and nothing reports that. The check cannot see it. Ask an owner before you add the first service in a domain.
 
-1. **Create the repository.** This takes an organization owner's login. Start from [template-container](https://github.com/platform-factory/template-container) or [template-dotnet-webapi](https://github.com/platform-factory/template-dotnet-webapi). Protect its `main` branch with a ruleset that asks for a pull request.
+1. **Create the repository.** This takes an organization owner's login. `./pf new` in [platform-domains](https://github.com/platform-factory/platform-domains#start-a-service) writes a filled-in starter and prints the commands for this step and the next. Protect its `main` branch with a ruleset that asks for a pull request.
 2. **Open one pull request here** that adds `<domain>/<service>.yaml`. The service has the same name as its repository.
 3. **Release from your own repository.** Each environment stays empty until `k8s/dev`, `k8s/staging` or `k8s/prod` there names an image.
 
