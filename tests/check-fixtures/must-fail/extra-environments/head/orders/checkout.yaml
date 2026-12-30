@@ -3,5 +3,4 @@ pathVersion: reference@1
 state: active
 workloads:
   api: {profile: http}
-profile: http
 environments: [development]

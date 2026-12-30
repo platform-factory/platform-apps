@@ -21,8 +21,6 @@ the approved domains, and GitHub.
                  every one of its environments. None is skipped.
   [workloads]    at least one, each with a name of its own and one profile: http,
                  worker, job or cronjob.
-  [environments] only in a file that still has the format before several workloads,
-                 which had one profile and a list of environments.
   [repository-id] a quoted number. Unquoted, YAML tools turn it into 1.49e+09.
   [unique]       no name, repository or Application name is used twice. A retired
                  file frees its repository, and its name for that repository only.
@@ -55,8 +53,6 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 FIXTURES = ROOT / "tests" / "check-fixtures"
 OTHER_FOLDERS = {".git", ".github", "scripts", "tests"}
 FIELDS = {"repositoryId", "pathVersion", "state", "workloads"}
-# The format before several workloads. Remove it once no file uses it.
-OLD_FIELDS = {"repositoryId", "profile", "environments"}
 STATES = ("active", "retired")
 PROFILES = ("http", "worker", "job", "cronjob")
 NAME = re.compile(r"[a-z]([a-z0-9]*(-[a-z0-9]+)*)?")
@@ -82,8 +78,6 @@ def approved(platform_domains):
 
 def published(platform_config):
     """{path version: its environments in order}, from a platform-config checkout."""
-    if platform_config is None:
-        return {}
     values = yaml.safe_load((platform_config / "fleet" / "dev" / "values.yaml").read_text())
     return values.get("paths") or {}
 
@@ -115,20 +109,7 @@ def check_repo(repo, domains, paths, before=None):
     def refuse(rule, message):
         problems.append((rule, message))
 
-    def check_old(path, domain, service):
-        """The format before several workloads. Return whether the service runs anywhere."""
-        environments = service["environments"]
-        if service["profile"] not in PROFILES:
-            refuse("workloads", f"{path}: profile is one of {', '.join(PROFILES)}")
-        if not isinstance(environments, list) or len(environments) != len(set(map(str, environments))):
-            refuse("environments", f"{path}: environments is a list without repeats")
-        else:
-            for environment in environments:
-                if domain in domains and environment not in domains[domain]:
-                    refuse("environments", f"{path}: {domain} may not run in {environment}")
-        return bool(environments)
-
-    def check_new(path, domain, name, service):
+    def check_service(path, domain, name, service):
         """Return whether the service is active."""
         version, workloads = service["pathVersion"], service["workloads"]
         if service["state"] not in STATES:
@@ -137,7 +118,7 @@ def check_repo(repo, domains, paths, before=None):
         if not isinstance(version, str) or not PATH_VERSION.fullmatch(version):
             refuse("path", f"{path}: write pathVersion like reference@1")
         elif active and version not in paths:  # A retired service may outlive its path.
-            refuse("path", f"{path}: {version} is not published. Choose from {', '.join(sorted(paths)) or 'none, because --config is missing'}")
+            refuse("path", f"{path}: {version} is not published. Choose from {', '.join(sorted(paths)) or 'none'}")
         elif active:
             for environment in paths[version]:
                 if domain in domains and environment not in domains[domain]:
@@ -186,14 +167,11 @@ def check_repo(repo, domains, paths, before=None):
         if not isinstance(service, dict):
             refuse("document", f"{path}: must hold one YAML mapping")
             continue
-        if set(service) not in (FIELDS, OLD_FIELDS):
+        if set(service) != FIELDS:
             refuse("fields", f"{path}: needs exactly {', '.join(sorted(FIELDS))}")
             continue
         number = service["repositoryId"]
-        if set(service) == FIELDS:
-            active = check_new(path, domain, name, service)
-        else:
-            active = check_old(path, domain, service)
+        active = check_service(path, domain, name, service)
         # Only a file main already holds may outlive its domain. A new one is a mistake.
         kept = not active and (before is None or (before / path).exists())
         if domain not in domains and not kept:
@@ -303,19 +281,18 @@ def main():
     cli = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     cli.add_argument("--repo", type=pathlib.Path, default=ROOT, help="the checkout to check, by default this one")
     cli.add_argument("--domains", type=pathlib.Path, help="a checkout of platform-domains")
-    # From the environment too, so the workflow can run main's older copy of this script,
-    # which has no such option, with the same command.
+    # From the environment too: the workflow sets it once, for this copy of the script and main's.
     config = os.getenv("PLATFORM_CONFIG")
     cli.add_argument("--config", type=pathlib.Path, default=config and pathlib.Path(config),
-                     help="a checkout of platform-config, for the published paths. Only a file with a pathVersion needs it")
+                     help="a checkout of platform-config, for the published paths")
     cli.add_argument("--before", type=pathlib.Path, help="a checkout of the branch this will merge into")
     cli.add_argument("--owner", default=os.getenv("GITHUB_REPOSITORY_OWNER", "platform-factory"))
     cli.add_argument("--self-test", action="store_true")
     args = cli.parse_args()
     if args.self_test:
         sys.exit(0 if self_test() else 1)
-    if args.domains is None:
-        cli.error("--domains is required unless --self-test is given")
+    if args.domains is None or args.config is None:
+        cli.error("--domains and --config are required unless --self-test is given")
     problems, services = check_repo(args.repo, approved(args.domains), published(args.config), args.before)
     if not problems:  # A refused name may not even fit in a web address.
         problems = check_github(services, args.owner)
