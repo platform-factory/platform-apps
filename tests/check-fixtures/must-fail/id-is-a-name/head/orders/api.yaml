@@ -1,3 +1,5 @@
 repositoryId: "api"
-profile: http
-environments: [development]
+pathVersion: dev-only@1
+state: active
+workloads:
+  api: {profile: http}

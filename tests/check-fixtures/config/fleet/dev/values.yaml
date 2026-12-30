@@ -1,0 +1,4 @@
+# Stands in for platform-config.
+paths:
+  reference@1: [development, staging, production]
+  dev-only@1: [development]

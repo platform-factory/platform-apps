@@ -1,4 +1,6 @@
 repositoryId: "7"
-profile: http
-environments: [development]
+pathVersion: dev-only@1
+state: active
+workloads:
+  api: {profile: http}
 image: x
