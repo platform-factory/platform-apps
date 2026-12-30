@@ -1,0 +1,5 @@
+repositoryId: "7"
+pathVersion: reference@1
+state: retired
+workloads:
+  api: {profile: http}

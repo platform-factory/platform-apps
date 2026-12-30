@@ -1,3 +1,5 @@
 repositoryId: "7"
-profile: http
-environments: []
+pathVersion: dev-only@1
+state: retired
+workloads:
+  api: {profile: http}

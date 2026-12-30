@@ -1,2 +1,4 @@
 repositoryId: "7"
-profile: http
+pathVersion: dev-only@1
+workloads:
+  api: {profile: http}

@@ -20,6 +20,8 @@ jobs:
     defaults:
       run:
         working-directory: platform-apps
+    env:
+      PLATFORM_CONFIG: ../platform-config
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
         with:
@@ -32,6 +34,14 @@ jobs:
           repository: ${{ github.repository_owner }}/platform-domains
           ref: main
           path: platform-domains
+          persist-credentials: false
+
+      # The published paths, in fleet/dev/values.yaml.
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          repository: ${{ github.repository_owner }}/platform-config
+          ref: main
+          path: platform-config
           persist-credentials: false
 
       # What main holds now, to notice a deleted file.

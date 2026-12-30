@@ -1,3 +1,5 @@
 repositoryId: "1495124721"
-profile: http
-environments: [development, staging, production]
+pathVersion: reference@1
+state: active
+workloads:
+  api: {profile: http}

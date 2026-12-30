@@ -1,0 +1,8 @@
+repositoryId: "8"
+pathVersion: reference@1
+state: active
+workloads:
+  api: {profile: http}
+  worker: {profile: worker}
+  migrate: {profile: job}
+  report: {profile: cronjob}
