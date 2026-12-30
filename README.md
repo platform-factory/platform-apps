@@ -1,11 +1,25 @@
 # platform-apps
 
-Every service on the platform has one file here, in its domain's folder. The file says which repository the service comes from, what kind it is and where it runs. This is Hello World's, [`orders/hello-world.yaml`](orders/hello-world.yaml):
+Every service on the platform has one file here, in its domain's folder. The file says which repository the service comes from, which path its releases take and which workloads it has. A workload is a part of the service that runs on its own, such as a web server or a worker. This is Hello World's, [`orders/hello-world.yaml`](orders/hello-world.yaml):
 
 ```yaml
 repositoryId: "1495124721"
-profile: http
-environments: [development, staging, production]
+pathVersion: reference@1
+state: active
+workloads:
+  hello-world: {profile: http}
+```
+
+A service with three workloads, all from one image:
+
+```yaml
+repositoryId: "123456"
+pathVersion: reference@1
+state: active
+workloads:
+  api: {profile: http}
+  worker: {profile: worker}
+  migrate: {profile: job}
 ```
 
 **A merge here goes live by itself, production included.** Argo CD in each cluster reads `main` every few minutes.
@@ -16,26 +30,30 @@ environments: [development, staging, production]
 
 1. **Create the repository.** This takes an organization owner's login. `./pf new` in [platform-domains](https://github.com/platform-factory/platform-domains#start-a-service) writes a filled-in starter and prints the commands for this step and the next. Protect its `main` branch with a ruleset that asks for a pull request.
 2. **Open one pull request here** that adds `<domain>/<service>.yaml`. The service has the same name as its repository.
-3. **Release from your own repository.** Each environment stays empty until `k8s/dev`, `k8s/staging` or `k8s/prod` there names an image.
+3. **Release from your own repository.** It has a folder per environment and workload, such as `k8s/dev/api`. Nothing runs until that folder names an image.
 
 | Line | Meaning |
 |---|---|
 | `repositoryId` | GitHub's number for the repository, in quotes. `gh api repos/platform-factory/<service> --jq .id` prints it |
+| `pathVersion` | The order in which releases go through environments, from [platform-config](https://github.com/platform-factory/platform-config/tree/main/fleet#environments-and-paths). `reference@1` is development, staging, production. [The domain](https://github.com/platform-factory/platform-domains/tree/main/domains) must be allowed in every one of them |
+| `state` | `active`, or `retired` for a service that is gone. The file stays, so that nobody can take the name |
+| `workloads` | One or more names, each with a `profile` |
 | `profile` | `http` answers web requests. `worker` runs without them. `job` runs once, `cronjob` on a schedule, and a person starts each release of those two |
-| `environments` | Any of `development`, `staging` and `production` that [the domain](https://github.com/platform-factory/platform-domains/tree/main/domains) may use |
+
+In the cluster, a workload named like its service keeps the plain name, such as `hello-world`. Any other is `<service>--<workload>`, such as `checkout--api`. Renaming a workload makes a new one and leaves the old one running, so choose names you can keep.
 
 Only Hello World can publish images today. A second service can be registered but needs its own way to publish.
 
 ## Stop a service
 
-**A merge here never stops a running service.** Remove its public address in [edge-config](https://github.com/platform-factory/edge-config), then drop the environment here, or set `environments: []` to retire it. An operator then [removes it from the cluster](https://github.com/platform-factory/platform-config/tree/main/fleet#stop-a-service). Until then it keeps running and keeps taking releases.
+**A merge here never stops a running service.** Remove its public address in [edge-config](https://github.com/platform-factory/edge-config), then set `state: retired` here. To stop only one workload, remove its line. An operator then [removes it from the cluster](https://github.com/platform-factory/platform-config/tree/main/fleet#stop-a-service). Until then it keeps running and keeps taking releases.
 
 Keep the file. It keeps the name taken, and the check refuses a pull request that removes it, a revert included.
 
-**Wrong folder?** In one pull request, set `environments: []` in the old file and add the file in the right folder, with the same ID. Then have the old one removed from the cluster, as above. Until then both run.
+**Wrong folder?** In one pull request, set `state: retired` in the old file and add the file in the right folder, with the same ID. Then have the old one removed from the cluster, as above. Until then both run.
 
 ## What a file cannot do
 
-The [service chart](https://github.com/platform-factory/platform-config/tree/main/fleet/service) in platform-config decides everything else. A service gets its own name, its domain's namespace, the object types its profile needs and images under its own name. Nothing in a file changes that.
+The [service chart](https://github.com/platform-factory/platform-config/tree/main/fleet/service) in platform-config decides everything else. A service gets its own name, its domain's namespace and one image under its own name. Each workload gets its own identity and only the object types its profile needs. Nothing in a file changes that.
 
 **Nobody else has to approve yet.** The project has one maintainer, who cannot approve their own pull request. Require a second person when one joins.
