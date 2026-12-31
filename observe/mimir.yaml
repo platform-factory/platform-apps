@@ -1,0 +1,5 @@
+repositoryId: "1519148286"
+pathVersion: shared@1
+state: active
+workloads:
+  mimir: {profile: http}
