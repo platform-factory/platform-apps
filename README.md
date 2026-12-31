@@ -22,15 +22,25 @@ workloads:
   migrate: {profile: job}
 ```
 
-**A merge here goes live by itself, production included.** Argo CD in each cluster reads `main` every few minutes.
+**A merge registers the service in every approved environment on its path, including production if listed.** Argo CD reads `main` every few minutes. A starter with `tag: unpublished` deploys nothing. If the service already names a release, registration can put it into production.
+
+## Start your own registry
+
+The four sample files in `orders/` and `observe/` refer to this organization's repositories.
+
+- **New repository.** Before your first push, omit all four samples.
+- **GitHub fork.** If you used GitHub's **Fork** button, the samples are already on `main`. The check rejects deletion. Set `state: retired` in each sample you won't run. The check skips its GitHub lookup and keeps the name reserved.
+
+Use your own public repository IDs for every active service, including any shared tools you keep. See the [fork setup](https://github.com/platform-factory/platform-factory/blob/main/docs/installation.md#2-establish-trust-before-creating-clusters).
 
 ## Add a service
 
 **A new domain comes first.** Its files do nothing until platform management has handed the domain to each cluster, and nothing reports that. The check cannot see it. Ask an owner before you add the first service in a domain.
 
-1. **Create the repository.** This takes an organization owner's login. `./pf new` in [platform-domains](https://github.com/platform-factory/platform-domains#start-a-service) writes a filled-in starter and prints the commands for this step and the next. Protect its `main` branch with a ruleset that asks for a pull request.
+1. **Create a public repository.** [Check your Git name and email](https://github.com/platform-factory/platform-factory/blob/main/docs/TRY-IT.md#start-a-new-service) before running `./pf new` in [platform-domains](https://github.com/platform-factory/platform-domains#start-a-service). It makes a local commit and prints the commands to publish the repository and protect `main`. Review the files and commit identity before publishing. Both commands require an organization owner's login here. The [registration check](scripts/check_apps.py) rejects private repositories. An HTTP service still starts with a private endpoint.
 2. **Open one pull request here** that adds `<domain>/<service>.yaml`. The service has the same name as its repository.
-3. **Release from your own repository.** It has a folder per environment and workload, such as `k8s/dev/api`. Nothing runs until that folder names an image.
+3. **Publish an image.** Set up the [shared workflow](https://github.com/platform-factory/platform-workflows#publish-a-service) in the service repository. [Publishing access](https://github.com/platform-factory/platform-access#let-a-service-publish-its-image) requires two pull requests and an administrator sync.
+4. **Release from your own repository.** Name the published image in the workload's folder for that environment, such as `k8s/dev/api/values.yaml`. [Follow a release](https://github.com/platform-factory/platform-factory/blob/main/docs/design/workload-delivery.md#how-a-release-moves) for promotion and rollback.
 
 | Line | Meaning |
 |---|---|
@@ -41,8 +51,6 @@ workloads:
 | `profile` | `http` answers web requests. `worker` runs without them. `job` runs once, `cronjob` on a schedule, and a person starts each release of those two |
 
 In the cluster, a workload named like its service keeps the plain name, such as `hello-world`. Any other is `<service>--<workload>`, such as `checkout--api`. Renaming a workload makes a new one and leaves the old one running, so choose names you can keep.
-
-**Its image** comes from the [publish workflow](https://github.com/platform-factory/platform-workflows#publish-a-service) that every service shares. The repository has to be [allowed to publish](https://github.com/platform-factory/platform-access#let-a-service-publish-its-image) first.
 
 **A disk or a bucket** is not in this file. The service asks for it in its own repository, and [platform-config](https://github.com/platform-factory/platform-config/tree/main/fleet#disks-and-buckets) has to allow it.
 
