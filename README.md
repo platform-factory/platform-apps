@@ -35,14 +35,16 @@ workloads:
 | Line | Meaning |
 |---|---|
 | `repositoryId` | GitHub's number for the repository, in quotes. `gh api repos/platform-factory/<service> --jq .id` prints it |
-| `pathVersion` | The order in which releases go through environments, from [platform-config](https://github.com/platform-factory/platform-config/tree/main/fleet#environments-and-paths). `reference@1` is development, staging, production. [The domain](https://github.com/platform-factory/platform-domains/tree/main/domains) must be allowed in every one of them |
+| `pathVersion` | The order in which releases go through environments, from [platform-config](https://github.com/platform-factory/platform-config/tree/main/fleet#environments-and-paths). `reference@1` is development, staging, production. `shared@1` is for tools that every environment shares. [The domain](https://github.com/platform-factory/platform-domains/tree/main/domains) must be allowed in every one of them |
 | `state` | `active`, or `retired` for a service that is gone. The file stays, so that nobody can take the name |
 | `workloads` | One or more names, each with a `profile` |
 | `profile` | `http` answers web requests. `worker` runs without them. `job` runs once, `cronjob` on a schedule, and a person starts each release of those two |
 
 In the cluster, a workload named like its service keeps the plain name, such as `hello-world`. Any other is `<service>--<workload>`, such as `checkout--api`. Renaming a workload makes a new one and leaves the old one running, so choose names you can keep.
 
-Only Hello World can publish images today. A second service can be registered but needs its own way to publish.
+**Its image** comes from the [publish workflow](https://github.com/platform-factory/platform-workflows#publish-a-service) that every service shares. The repository has to be [allowed to publish](https://github.com/platform-factory/platform-access#let-a-service-publish-its-image) first.
+
+**A disk or a bucket** is not in this file. The service asks for it in its own repository, and [platform-config](https://github.com/platform-factory/platform-config/tree/main/fleet#disks-and-buckets) has to allow it.
 
 ## Stop a service
 
